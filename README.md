@@ -27,33 +27,8 @@ const auto results = IPFE::OPT::dec(table, IPFE::OPT::prepare(keys), ct);   // {
   [blst](https://github.com/supranational/blst).
 - **One code base, two engines**: every operation is a `__host__ __device__` functor that runs as a kernel on the GPU
   or with OpenMP on every CPU core, and the test suite runs on both.
-- **Tuned from profiles**: Nsight Systems timelines and register reports led to branch-free signed scalars and a
-  spill-free G1 MSM kernel, both measured under [Performance](#performance).
-
-## Performance
-
-Against LibPFE (the same schemes on RELIC, single-threaded), one key and one ciphertext of length n, BLS12-381 on an
-RTX 5080 and a Ryzen 7 9800X3D, best of several runs:
-
-| Scheme | Implementation | Setup (ms) | KeyGen (ms) | Enc (ms) | Dec (ms) |
-| --- | --- | ---: | ---: | ---: | ---: |
-| Acharya et al., n = 10,000 | LibPFE, RELIC | 18.9 | 1,405 | 493 | 2,036 |
-| | CudaPFE, GPU | 0.32 | 2.5 | 1.9 | 9.9 |
-| | **Speedup** | **59×** | **566×** | **265×** | **207×** |
-| Kim et al., n = 1,000 | LibPFE, RELIC | 88,051 | 203 | 110 | 207 |
-| | CudaPFE, GPU | 166 | 1.8 | 1.1 | 10.2 |
-| | **Speedup** | **531×** | **115×** | **97×** | **20×** |
-
-Each operation splits into n independent pieces (n group elements, the n pairs of a multi-pairing, the rows of an
-n × n inversion) that CudaPFE spreads over thousands of GPU threads, so the gain grows with n. Against blst on all 16
-CPU threads, a 10,000-pair multi-pairing takes 8.5 ms against 130 ms (15×), and 100,000 independent pairings 121 ms
-against 4,168 ms (34×). Two profiling fixes, timed on Baltico et al. decrypting 1,000 pairs of length 100:
-
-- **Branch-free signed scalars.** `Zp(-3)` is a 255-bit scalar, so negative entries made `msm` about 6× slower;
-  multiplying the negated point by the small magnitude fixed it, and selecting without a branch avoided warp
-  divergence that slowed random scalars by up to 50%. Decryption with signed entries: 2,102 → 546 ms.
-- **A Straus sum for small scalars.** A per-term 15-point table cost 255 registers per thread and 2.2 KB of spills;
-  summing each output's terms bit by bit needs 186 registers and no spill. Decryption: 575 → 195 ms.
+- **Tuned from profiles**: Nsight Systems timelines and register reports led to [branch-free signed scalars and
+  a spill-free G1 MSM kernel](#performance).
 
 ## Schemes
 
@@ -70,14 +45,16 @@ against 4,168 ms (34×). Two profiling fixes, timed on Baltico et al. decrypting
 
 `IPFE` keys for y decrypt ciphertexts of x to ⟨x, y⟩ with function hiding; `QFE` keys for F decrypt (x, y) to xᵀFy.
 Each scheme is one header in `include/cudapfe/fe/`, templated on the engine (`setup<Gpu>(n)` or `setup<Cpu>(n)`);
-every call takes a batch (a single vector is a batch of one), and keys and discrete-log tables can be shared across
-threads. The GPU wins on batches and
-long vectors; for single short ones the Cpu engine is usually faster, and `cudapfe_bench_fe` shows the crossover. The
-pairing layer underneath (`<cudapfe/cudapfe.hpp>`) is usable on its own; see [demo](demo).
+every call takes a batch or a single vector, and keys and discrete-log tables can be shared across threads. The GPU wins
+on batches and long vectors; `cudapfe_bench_fe` shows the crossover. The pairing layer underneath
+(`<cudapfe/cudapfe.hpp>`) is also usable alone ([demo](demo)).
+
+Kim et al. needs n ≥ 2, since at n = 1 anyone can search for a small x without a key, and its keys and ciphertexts show
+whether their vector is all zero.
 
 ## Build and test
 
-Linux, CMake 3.25+, a C++20 compiler with OpenMP and the CUDA toolkit (13.x):
+Linux, CMake 3.25+, Ninja, git, a C++20 compiler with OpenMP and the CUDA toolkit (13.x):
 
 ```bash
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CUDA_COMPILER=/usr/local/cuda/bin/nvcc
@@ -88,3 +65,27 @@ ctest --test-dir build --output-on-failure
 Device code targets `CMAKE_CUDA_ARCHITECTURES` (default `120`); without a matching GPU the Gpu tests report as skipped.
 `-DCUDAPFE_BUILD_BENCH=ON` builds the benchmarks `cudapfe_bench` and `cudapfe_bench_fe`. After `cmake --install build`,
 projects use `find_package(CudaPFE REQUIRED)` and link `CudaPFE::fe` (or `CudaPFE::core` for the pairing layer alone).
+
+## Performance
+
+Against LibPFE (the same schemes on RELIC, single-threaded), one key and one ciphertext of length n, on an RTX 5080
+and a Ryzen 7 9800X3D, best of several runs:
+
+| Scheme | Implementation | Setup (ms) | KeyGen (ms) | Enc (ms) | Dec (ms) |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Acharya et al., n = 10,000 | LibPFE, RELIC | 18.9 | 1,405 | 493 | 2,036 |
+| | CudaPFE, GPU | 0.32 | 2.5 | 1.9 | 9.9 |
+| | **Speedup** | **59×** | **566×** | **265×** | **207×** |
+| Kim et al., n = 1,000 | LibPFE, RELIC | 88,051 | 203 | 110 | 207 |
+| | CudaPFE, GPU | 166 | 1.8 | 1.1 | 10.2 |
+| | **Speedup** | **531×** | **115×** | **97×** | **20×** |
+
+Each operation splits into independent pieces (group elements, pairs, matrix rows) spread over thousands of GPU threads,
+so the gain grows with n. Against blst on all 16 CPU threads, a 10,000-pair multi-pairing takes 8.5 ms against 130 ms
+(15×), and 100,000 independent pairings 121 ms against 4,168 ms (34×). Two profiling fixes, timed on Baltico et al. decrypting 1,000 pairs of length 100:
+
+- **Branch-free signed scalars.** `Zp(-3)` is a 255-bit scalar, so negative entries made `msm` about 6× slower;
+  multiplying the negated point by the small magnitude fixed it, and selecting without a branch avoided warp
+  divergence that slowed random scalars by up to 50%. Decryption with signed entries: 2,102 → 546 ms.
+- **A Straus sum for small scalars.** A per-term 15-point table cost 255 registers per thread and 2.2 KB of spills;
+  summing each output's terms bit by bit needs 186 registers and no spill. Decryption: 575 → 195 ms.
