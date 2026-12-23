@@ -49,7 +49,7 @@ every call takes a batch or a single vector, and keys and discrete-log tables ca
 on batches and long vectors; `cudapfe_bench_fe` shows the crossover. The pairing layer underneath
 (`<cudapfe/cudapfe.hpp>`) is also usable alone ([demo](demo)).
 
-Kim et al. needs n ≥ 2, since at n = 1 anyone can search for a small x without a key, and its keys and ciphertexts show
+Kim et al. rejects n = 1, where anyone could find a small x without a key. At any n, its keys and ciphertexts show
 whether their vector is all zero.
 
 ## Build and test

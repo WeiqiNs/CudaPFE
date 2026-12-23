@@ -80,12 +80,21 @@ TYPED_TEST(InnerProductTest, PreparedKeyDecryptsEveryCiphertextLikeTheKey){
     EXPECT_EQ(decrypt(prepare(keygen(msk, functions)), enc(msk, messages)), (Results{20, 7}));
 }
 
-TYPED_TEST(InnerProductTest, HandlesVectorsOfLengthOne){
-    const auto msk = TypeParam::setup(1);
+TYPED_TEST(InnerProductTest, HandlesTheShortestVectors){
+    constexpr auto n = kMinDimension<TypeParam>;
+    const auto msk = TypeParam::setup(n);
     const auto decrypt = TypeParam::decryptor(msk, kRange);
 
-    EXPECT_EQ(decrypt(keygen(msk, IntVec{-3}), enc(msk, IntVec{7})), Results{-21});
-    EXPECT_EQ(decrypt(prepare(keygen(msk, IntVec{-3})), enc(msk, IntVec{7})), Results{-21});
+    IntVec function(n), message(n);
+    function[0] = -3;
+    message[0] = 7;
+
+    EXPECT_EQ(decrypt(keygen(msk, function), enc(msk, message)), Results{-21});
+    EXPECT_EQ(decrypt(prepare(keygen(msk, function)), enc(msk, message)), Results{-21});
+}
+
+TEST(KimSetupTest, RejectsDimensionOneWhereTheSchemeHidesNothing){
+    EXPECT_THROW((void)cudapfe::IPFE::KIM::setup<cudapfe::Cpu>(1), cudapfe::ShapeError);
 }
 
 TYPED_TEST(InnerProductTest, RejectsVectorsOfTheWrongLength){

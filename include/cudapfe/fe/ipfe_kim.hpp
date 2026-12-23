@@ -39,6 +39,8 @@ namespace cudapfe::IPFE::KIM{
 
     template <Engine E>
     [[nodiscard]] Msk<E> setup(const std::size_t size){
+        // A 1x1 matrix cancels against its own determinant: ciphertexts become (g^beta, g^(beta*x)), which hides nothing.
+        if (size < 2) throw ShapeError("Kim et al. setup needs a dimension of at least 2");
         detail::require_setup_memory<E>(size, "IPFE::KIM");
         auto b = Matrix<E>::random({size, size});
         auto [inverse, det] = b.inverse_with_determinant();
