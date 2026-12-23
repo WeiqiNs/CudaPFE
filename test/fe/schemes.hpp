@@ -47,6 +47,12 @@ struct Kim{
     static auto decryptor(const cudapfe::IPFE::KIM::Msk<E>&, const cudapfe::Range& range){ return range_decryptor(range); }
 };
 
+// The smallest dimension a scheme's setup accepts.
+template <class Scheme>
+inline constexpr std::size_t kMinDimension = 1;
+template <cudapfe::Engine E>
+inline constexpr std::size_t kMinDimension<Kim<E>> = 2;
+
 template <cudapfe::Engine E>
 struct Lin{
     using Engine = E;
